@@ -3,6 +3,7 @@
 H = ∂V/∂x v cosθ + ∂V/∂y v sinθ + ∂V/∂θ ω, with
   nominal: ω = GridInput(x)
   robust:  ω = argmin over [lower(x), upper(x)] of ∂V/∂θ ω  (worst perception error)
+  passive: ω = 0  (no control)
 """
 
 import hj_reachability as hj
@@ -68,3 +69,13 @@ class Robust(_Dubins):
 
     def omega_bounds(self, state):
         return self.control_set.bounds(state)
+
+
+class Passive(_Dubins):
+    """No control (ω = 0): the car drives straight, the toy analogue of a non-maneuvering spacecraft."""
+
+    def omega(self, state, grad_value):
+        return 0.0
+
+    def omega_bounds(self, state):
+        return 0.0, 0.0
