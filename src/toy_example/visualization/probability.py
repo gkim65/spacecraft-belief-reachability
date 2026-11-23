@@ -122,10 +122,15 @@ RISK_LEVELS = (1e-3, 1e-2, 1e-1)
 RISK_STYLES = (":", "--", "-.")
 
 
+OVERLAY_STYLES = ("-", "--", ":")
+"""Line styles for the extra boundaries passed to `plot_probability` as `overlays`, in order."""
+
+
 def plot_probability(sys: SystemConfig, p: np.ndarray, ts: ThetaSlice, t: float = 0.0, theme: str = "light",
-                     p_min: float = 1e-4) -> plt.Figure:
+                     p_min: float = 1e-4, show_risk: bool = True,
+                     overlays: tuple[tuple[np.ndarray, str], ...] = ()) -> plt.Figure:
     """
-        plot_probability(sys, p, ts, t=0.0, theme="light", p_min=1e-4) -> Figure
+        plot_probability(sys, p, ts, t=0.0, theme="light", p_min=1e-4, show_risk=True, overlays=()) -> Figure
 
     A probability-of-collision field on a θ slice on a log colour scale, with risk contours
     at `RISK_LEVELS` and the BRT boundary {V(t) = 0} on top.
@@ -136,6 +141,9 @@ def plot_probability(sys: SystemConfig, p: np.ndarray, ts: ThetaSlice, t: float 
       - `t` — solver time of the boundary; t = 0 is the full horizon (s)
       - `theme` — "light" or "dark"
       - `p_min` — lowest probability shown; smaller values are left transparent
+      - `show_risk` — draw the probability contours at `RISK_LEVELS`
+      - `overlays` — up to three extra boundaries, as (V, label) with V < 0 inside, on the grid of `ts`,
+        shape (n0, n1) (m); drawn in `OVERLAY_STYLES` order
 
     Returns the figure.
     """
@@ -144,16 +152,22 @@ def plot_probability(sys: SystemConfig, p: np.ndarray, ts: ThetaSlice, t: float 
     fig, ax = plt.subplots(figsize=(7.0, 3.9), layout="constrained")
     cs = ax.contourf(x, y, np.ma.masked_less(p, p_min).T, levels=np.logspace(np.log10(p_min), 0.0, 17),
                      norm=LogNorm(p_min, 1.0), cmap=_alpha_ramp(colors["series"][0], alpha_min=0.12, gamma=2.0))
-    ax.contour(x, y, p.T, levels=list(RISK_LEVELS), colors=[colors["ink_muted"]], linestyles=list(RISK_STYLES),
-               linewidths=0.9)
+    if show_risk:
+        ax.contour(x, y, p.T, levels=list(RISK_LEVELS), colors=[colors["ink_muted"]], linestyles=list(RISK_STYLES),
+                   linewidths=0.9)
     ax.contour(x, y, ts.at(t).T, levels=[0], colors=[colors["ink"]], linewidths=1.2)
+    for (v, _), ls in zip(overlays, OVERLAY_STYLES):
+        ax.contour(x, y, v.T, levels=[0], colors=[colors["series"][1]], linestyles=[ls], linewidths=1.3)
     draw_scene(ax, sys)
     ax.lines[-1].set_clip_on(False)  # goal star sits on the domain edge
     setup_xy(ax, sys)
     ax.grid(False)
     fig.colorbar(cs, ax=ax, shrink=0.85, ticks=[p_min, 1e-3, 1e-2, 1e-1, 1.0], label="Probability of collision")
     handles = [Line2D([], [], color=colors["ink"], lw=1.2, label="BRT boundary (V = 0)")]
-    handles += [Line2D([], [], color=colors["ink_muted"], ls=s, lw=0.9, label=f"p = {lv:g}")
-                for lv, s in zip(RISK_LEVELS, RISK_STYLES)]
-    fig.legend(handles=handles, loc="outside lower center", ncol=4)
+    if show_risk:
+        handles += [Line2D([], [], color=colors["ink_muted"], ls=s, lw=0.9, label=f"p = {lv:g}")
+                    for lv, s in zip(RISK_LEVELS, RISK_STYLES)]
+    handles += [Line2D([], [], color=colors["series"][1], ls=ls, lw=1.3, label=label)
+                for (_, label), ls in zip(overlays, OVERLAY_STYLES)]
+    fig.legend(handles=handles, loc="outside lower center", ncol=min(len(handles), 4))
     return fig

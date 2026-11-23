@@ -78,6 +78,25 @@ def shifted(cfg: Config, delta: np.ndarray) -> Config:
     return replace(cfg, system=replace(cfg.system, obstacles=obstacles))
 
 
+def inflated(cfg: Config, rho_m: float) -> Config:
+    """
+        inflated(cfg, rho_m) -> Config
+
+    `cfg` with every obstacle radius grown by `rho_m`: the worst case over true obstacle positions
+    within `rho_m` of the believed one.
+
+      - `cfg` — experiment config at the believed obstacle position
+      - `rho_m` — radius of the disk of possible obstacle offsets (m)
+
+    Returns the modified config.
+
+    NOTE: this is the worst case only while the car's path does not depend on the offset (the
+    controller acts on the believed position); then every offset in the disk is covered by radius R + rho_m.
+    """
+    obstacles = tuple(Circle(o.cx, o.cy, o.radius + rho_m) for o in cfg.system.obstacles)
+    return replace(cfg, system=replace(cfg.system, obstacles=obstacles))
+
+
 def ensemble_config(cfg: Config, kind: str, sigma_m: float, n_sigma: float, theta: float) -> dict:
     return {**cfg.to_dict(), "obstacle_ensemble": {"kind": kind, "sigma_m": float(sigma_m), "n_sigma": float(n_sigma), "theta": float(theta)}}
 
