@@ -4,6 +4,7 @@ H = ∂V/∂x v cosθ + ∂V/∂y v sinθ + ∂V/∂θ ω, with
   nominal: ω = GridInput(x)
   robust:  ω = argmin over [lower(x), upper(x)] of ∂V/∂θ ω  (worst perception error)
   passive: ω = 0  (no control)
+  escape:  ω = argmax over [-ω_max, ω_max] of ∂V/∂θ ω  (best avoidance, no controller)
 """
 
 import hj_reachability as hj
@@ -79,3 +80,17 @@ class Passive(_Dubins):
 
     def omega_bounds(self, state):
         return 0.0, 0.0
+
+
+class Escape(_Dubins):
+    """Best avoidance: ω = ω_max sign(∂V/∂θ), turning as hard as possible away from the obstacle. The BRT is the set no maneuver can save."""
+
+    def __init__(self, sys: SystemConfig):
+        super().__init__(sys)
+        self.omega_max = sys.omega_max
+
+    def omega(self, state, grad_value):
+        return self.omega_max * jnp.sign(grad_value[2])
+
+    def omega_bounds(self, state):
+        return -self.omega_max, self.omega_max
