@@ -44,6 +44,72 @@ def plot_brt_vs_exact(sys: SystemConfig, ts: ThetaSlice, exact: np.ndarray, them
     return fig
 
 
+def plot_offsets(sys: SystemConfig, offsets: np.ndarray, weights: np.ndarray, sigma_m: float,
+                 theme: str = "light") -> plt.Figure:
+    """
+        plot_offsets(sys, offsets, weights, sigma_m, theme="light") -> Figure
+
+    The obstacle-offset ensemble: the offsets and their weights (left), and the obstacle
+    outlines they place in the scene, each as opaque as its weight (right).
+
+      - `sys` — system config; the first obstacle is the nominal one
+      - `offsets` — obstacle offsets δ_k, shape (K, 2) (m)
+      - `weights` — weights w_k, shape (K,), summing to 1
+      - `sigma_m` — 1-sigma obstacle-position uncertainty, for the reference rings (m)
+      - `theme` — "light" or "dark"
+
+    Returns the figure.
+    """
+    colors = apply_style(theme)
+    ramp = _solid_ramp(colors["series"][0], theme)
+    o = sys.obstacles[0]
+    fig, (ax_d, ax_s) = plt.subplots(1, 2, figsize=(7.0, 4.2), layout="constrained")
+
+    order = np.argsort(weights)
+    sc = ax_d.scatter(offsets[order, 0], offsets[order, 1], c=weights[order], s=6 + 54 * weights[order] / weights.max(),
+                      cmap=ramp, vmin=0.0, vmax=weights.max(), edgecolors="none", zorder=3)
+    phi = np.linspace(0.0, 2.0 * np.pi, 200)
+    for n, ls in zip((1, 2, 3), RISK_STYLES):
+        ax_d.plot(n * sigma_m * np.cos(phi), n * sigma_m * np.sin(phi), color=colors["ink_muted"], ls=ls, lw=0.9)
+        ax_d.annotate(rf"${n}\sigma$", (n * sigma_m * np.cos(0.8), n * sigma_m * np.sin(0.8)), fontsize=9,
+                      color=colors["ink_muted"], xytext=(3, 3), textcoords="offset points")
+    lim = 1.1 * np.abs(offsets).max()
+    ax_d.set(xlim=(-lim, lim), ylim=(-lim, lim), aspect="equal")
+    ax_d.set_xlabel(r"Offset $\delta_x$ (m)")
+    ax_d.set_ylabel(r"Offset $\delta_y$ (m)")
+    ax_d.set_title(f"{len(offsets)} obstacle offsets")
+    fig.colorbar(sc, ax=ax_d, location="bottom", shrink=0.85, label=r"Weight $w_k$")
+
+    pad = o.radius + lim
+    gx = np.linspace(o.cx - pad, o.cx + pad, 241)
+    gy = np.linspace(o.cy - pad, o.cy + pad, 241)
+    X, Y = np.meshgrid(gx, gy, indexing="ij")
+    inside = sum(w * (np.hypot(X - o.cx - dx, Y - o.cy - dy) < o.radius) for (dx, dy), w in zip(offsets, weights))
+    inside = np.clip(inside, 0.0, 1.0)  # the float sum of weights can exceed 1 by ~1e-16
+    cs = ax_s.contourf(gx, gy, inside.T, levels=np.linspace(0.0, 1.0, 21), cmap=ramp)
+    ax_s.contour(gx, gy, inside.T, levels=[0.5], colors=[colors["ink_muted"]], linewidths=1.0)
+    ax_s.add_patch(plt.Circle((o.cx, o.cy), o.radius, fill=False, color=colors["ink"], lw=1.4, ls="--"))
+    ax_s.set(xlim=(gx[0], gx[-1]), ylim=(gy[0], gy[-1]), aspect="equal")
+    ax_s.set_xlabel(r"$p_x$ (m)")
+    ax_s.set_ylabel(r"$p_y$ (m)")
+    ax_s.set_title("Where the obstacle might be")
+    ax_s.grid(False)
+    fig.colorbar(cs, ax=ax_s, location="bottom", shrink=0.85, ticks=np.linspace(0.0, 1.0, 6),
+                 label="Probability the obstacle covers the point")
+    handles = [Line2D([], [], color=colors["ink"], ls="--", lw=1.4, label="Believed position"),
+               Line2D([], [], color=colors["ink_muted"], lw=1.0, label="Edge at probability 0.5")]
+    fig.legend(handles=handles, loc="outside lower center", ncol=2)
+    return fig
+
+
+def _solid_ramp(color: str, theme: str) -> LinearSegmentedColormap:
+    """One hue from near the background (low) to full strength (high), with no transparency."""
+    base = np.array(to_rgb(color))
+    surface = np.ones(3) if theme == "light" else np.zeros(3)
+    low = 0.85 * surface + 0.15 * base if theme == "light" else 0.75 * surface + 0.25 * base
+    return LinearSegmentedColormap.from_list("solid_ramp", [tuple(low), tuple(base)])
+
+
 def _alpha_ramp(color: str, alpha_min: float = 0.0, gamma: float = 1.0) -> LinearSegmentedColormap:
     """One hue from translucent (`alpha_min`) to opaque, opacity rising as (position on the scale)^`gamma`."""
     r, g, b = to_rgb(color)
