@@ -1,0 +1,19 @@
+# grad_free_reach config for the belief-state Dubins BRT (toy_example.grad_free.belief_dubins).
+# Avoid problem; no friendly control; ω is the minimizing disturbance (RoVer-CoRe adversarial controller).
+GAME:
+  PROBLEM_TYPE: BRT
+  CONTROL_ROLE: max
+  DISTURB_ROLE: min
+  TIME:
+    T: 5.0
+    DT: 0.01  # MPC hold: the adversary picks ω every 0.01 s
+    WINDOW_TIME: 1.0
+    PROBE_HORIZON: 0.01
+    MAX_SUBSTEP: 0.01
+DYNAMICS:
+  CLASS: toy_example.grad_free.belief_dubins.BeliefDubins
+NET:
+  POLICY:
+    ARCH: vqpolmultinet
+FINETUNE:
+  FP_LAMBDA: 10.0

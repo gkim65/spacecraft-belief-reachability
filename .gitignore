@@ -28,3 +28,6 @@ coverage.xml
 
 # Local notes (not published)
 docs/
+
+src/toy_example/outputs/
+.cache/

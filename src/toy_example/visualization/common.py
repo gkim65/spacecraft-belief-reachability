@@ -5,9 +5,9 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.patches import Circle as CirclePatch
-from matplotlib.patches import FancyArrowPatch
+from matplotlib.patches import FancyArrowPatch, Rectangle
 
-from toy_example.config import Config, SystemConfig
+from toy_example.config import Config, Rect, SystemConfig
 
 
 def save_fig(fig: plt.Figure, cfg: Config, name: str, dpi: int = 150) -> Path:
@@ -25,7 +25,13 @@ def setup_xy(ax: plt.Axes, sys: SystemConfig) -> None:
     ax.set_ylabel(r"$p_y$ (m)")
 
 
-def draw_scene(ax: plt.Axes, sys: SystemConfig, fill: bool = True) -> None:
+def draw_scene(ax: plt.Axes, sys: SystemConfig, fill: bool = True, zones: tuple[Rect, ...] = (),
+               zone_hatch: bool = True) -> None:
+    """Obstacles, goal, and dropout zones (hatched: no measurements inside; zone_hatch=False: outline only,
+    e.g. to mark where the zone would be in a no-zone result)."""
+    for z in zones:
+        ax.add_patch(Rectangle((z.x_lo, z.y_lo), z.x_hi - z.x_lo, z.y_hi - z.y_lo, facecolor="none", edgecolor="dimgray",
+                               hatch="//" if zone_hatch else None, lw=1, alpha=0.8, zorder=4))
     for o in sys.obstacles:
         ax.add_patch(CirclePatch((o.cx, o.cy), o.radius, edgecolor="tab:red",
                                  facecolor="tab:red" if fill else "none", alpha=0.3 if fill else 0.9, zorder=5))

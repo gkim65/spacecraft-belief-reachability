@@ -1,13 +1,16 @@
 """GridSet: per-node control bounds U(x) = [lower, upper] over the error box (rover-core scripts/grid_set).
 
-For each node x, the bounds are the min/max of GridInput over the nodes inside x + E,
-and corner_idx stores the flat index of the node attaining each bound (0: lower, 1: upper).
-The x/y neighbor ranges follow rover-core (`_compute_neighbor_ranges_np`); θ ranges wrap
-across ±π, because the simulator wraps the estimate. Ties pick the first node in C order,
-as rover-core's argmin does.
+For each node, the bounds are the min/max of GridInput over its neighbors, and corner_idx stores
+the flat index of the node attaining each bound (0: lower, 1: upper). θ neighbors wrap across ±π,
+because the simulator wraps the estimate. Ties pick the first node in C order, as rover-core's argmin does.
 
-The box min/max is computed axis by axis (θ, then y, then x), which equals the
-per-node box reduction and keeps rover-core's C-order tie-breaking.
+Coverage (deviation from rover-core, which takes the nodes inside x + E): the HJ solver rounds the
+true state to its nearest node and the controller rounds the estimate x̂ = x + e to its nearest node,
+so with 0 < |e| ≤ h the controller node can be up to floor(h/Δ + 1) nodes away per axis (0 for h = 0). Neighbor
+indices are clipped at the domain edges, where the lookups clamp.
+
+The box min/max is computed axis by axis (θ, then y, then x), which equals the per-node box
+reduction and keeps rover-core's C-order tie-breaking.
 """
 
 from dataclasses import dataclass
@@ -82,22 +85,59 @@ def _box_extremum(values, tables, is_min):
     return vals, idx
 
 
+COVERAGE = "cells"  # cache key tag: neighbor counts floor(h/Δ + 1)
+
+
+def key(cfg: Config) -> dict:
+    return {**cfg.to_dict(), "grid_set_coverage": COVERAGE}
+
+
 def path(cfg: Config) -> Path:
     return cfg.cache_dir / "grid_set.npz"
 
 
+def spacing(axes: list[np.ndarray]) -> np.ndarray:
+    return np.array([ax[1] - ax[0] for ax in axes])
+
+
+def neighbor_counts(half_widths: np.ndarray, spacing: np.ndarray) -> np.ndarray:
+    """Per-side neighbor counts covering an error box of the given half-widths (0 without error,
+    where the controller sees the true state's own node)."""
+    h = np.asarray(half_widths, dtype=float)
+    return np.where(h > 0, np.floor(h / spacing + 1 + 1e-9), 0).astype(int)
+
+
 def compute(cfg: Config, grid_input: GridInput) -> GridSet:
     _, e_hi = error_limits(cfg.system)
-    tables = [neighbor_table(ax, e_hi[d], PERIODIC[d]) for d, ax in enumerate(grid_input.axes)]
+    return from_half_widths(grid_input, e_hi)
+
+
+def from_half_widths(grid_input: GridInput, half_widths: np.ndarray) -> GridSet:
+    return from_counts(grid_input, neighbor_counts(half_widths, spacing(grid_input.axes)))
+
+
+def from_counts(grid_input: GridInput, counts: np.ndarray) -> GridSet:
+    """GridSet over the nodes at most counts[d] steps away along each axis."""
+    sp = spacing(grid_input.axes)
+    tables = [neighbor_table(ax, (counts[d] + 0.5) * sp[d], PERIODIC[d]) for d, ax in enumerate(grid_input.axes)]
     lower, lo_idx = _box_extremum(grid_input.values, tables, is_min=True)
     upper, hi_idx = _box_extremum(grid_input.values, tables, is_min=False)
     return GridSet(lower, upper, np.stack([lo_idx, hi_idx], axis=-1).astype(np.int32), grid_input.axes)
 
 
+def unique_sets(grid_input: GridInput, half_widths: np.ndarray) -> tuple[list[GridSet], np.ndarray, np.ndarray]:
+    """One GridSet per distinct neighbor-count triple among the boxes half_widths (N, 3).
+
+    Returns (sets, counts (K, 3) sorted, index (N,)): box n uses sets[index[n]].
+    """
+    counts, index = np.unique(neighbor_counts(half_widths, spacing(grid_input.axes)), axis=0, return_inverse=True)
+    return [from_counts(grid_input, c) for c in counts], counts, index.reshape(-1)
+
+
 def build(cfg: Config, grid_input: GridInput) -> GridSet:
     gs = compute(cfg, grid_input)
     arrays = {"lower": gs.lower, "upper": gs.upper, "corner_idx": gs.corner_idx}
-    cache.save(path(cfg), {**arrays, **{f"axis{d}": a for d, a in enumerate(gs.axes)}}, {"config": cfg.to_dict()})
+    cache.save(path(cfg), {**arrays, **{f"axis{d}": a for d, a in enumerate(gs.axes)}}, {"config": key(cfg)})
     return gs
 
 

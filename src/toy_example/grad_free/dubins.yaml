@@ -1,0 +1,20 @@
+# grad_free_reach config for the plain Dubins BRT of dubins.ipynb (toy_example.grad_free.dubins).
+# Avoid problem; no friendly control; the perception uncertainty (ω box or error e) is the minimizing disturbance.
+GAME:
+  PROBLEM_TYPE: BRT
+  CONTROL_ROLE: max
+  DISTURB_ROLE: min
+  TIME:
+    T: 5.0
+    DT: 0.01  # MPC hold: the adversary acts every 0.01 s, as the simulator
+    WINDOW_TIME: 1.0
+    PROBE_HORIZON: 0.01
+    MAX_SUBSTEP: 0.01
+    NUM_SUBSTEPS: 1  # standalone eval.py rollouts: one Euler step per hold, as the simulator
+DYNAMICS:
+  CLASS: toy_example.grad_free.dubins.DubinsControlBox
+NET:
+  POLICY:
+    ARCH: vqpolmultinet
+FINETUNE:
+  FP_LAMBDA: 10.0

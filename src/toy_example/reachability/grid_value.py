@@ -28,7 +28,7 @@ TIME_STEPS = 100
 @dataclass
 class GridValue:
     values: np.ndarray  # (T, n0, n1, n2)
-    gradients: np.ndarray  # (T, n0, n1, n2, 3)
+    gradients: np.ndarray | None  # (T, n0, n1, n2, 3); None if not stored
     times: np.ndarray  # (T,) ascending
     axes: list[np.ndarray]
 
@@ -88,11 +88,17 @@ def path(cfg: Config, kind: str) -> Path:
     return cfg.cache_dir / f"grid_value_{kind}.npz"
 
 
-def build(cfg: Config, kind: str, control: GridInput | GridSet) -> GridValue:
-    dynamics = Nominal(cfg.system, control) if kind == "nominal" else Robust(cfg.system, control)
+def _dynamics(cfg: Config, control: GridInput | GridSet) -> hj.Dynamics:
+    if isinstance(control, GridInput):
+        return Nominal(cfg.system, control)
+    return Robust(cfg.system, control)
+
+
+def build(cfg: Config, kind: str, control: GridInput | GridSet, config: dict | None = None) -> GridValue:
+    """BRT under `control`; `config` is the cache key (default cfg.to_dict())."""
     start = time.perf_counter()
-    gv = solve(cfg, dynamics)
-    meta = {"config": cfg.to_dict(), "kind": kind, "time_steps": TIME_STEPS, "build_seconds": time.perf_counter() - start}
+    gv = solve(cfg, _dynamics(cfg, control))
+    meta = {"config": config or cfg.to_dict(), "kind": kind, "time_steps": TIME_STEPS, "build_seconds": time.perf_counter() - start}
     arrays = {"values": gv.values, "gradients": gv.gradients, "times": gv.times}
     cache.save(path(cfg, kind), {**arrays, **{f"axis{d}": a for d, a in enumerate(gv.axes)}}, meta, compress=False)
     return gv
